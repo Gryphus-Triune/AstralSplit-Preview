@@ -5,17 +5,23 @@ const artImages={};
 const vh='#version 300 es\nprecision highp float;\nprecision highp int;\n';
 const rectangleVertex=vh+'out vec2 uv;void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*vec2(2,-2)+vec2(-1,1),0,1);}';
 function fields(g,t){const list=[];
- const add=(i,k,C,unit,a,str=1,horizon=0)=>{if(str<.002||unit<.01)return;
+ const add=(i,k,C,unit,a,str=1,horizon=0,still=false)=>{if(str<.002||unit<.01)return;
  const ox=C[0]-(k===2?.062*unit:0),oy=C[1]-(k===2?.012*unit:0);
  const dx=16+Math.max(ox,g.screenW-ox),dy=16+Math.max(oy,g.screenH-oy);
  const depth=k===0?6:k===1?3.5:k===2?4:0;
- list.push({i,k,C:[C[0]+depth*world.px.at(t),C[1]+depth*world.py.at(t)],unit,str,frame:[a,k===0?(g.screenW+32)/unit:Math.hypot(dx,dy)/unit,Math.max(1,unit*surface.density),k===0?(g.screenH+32)/unit:horizon]})};
- for(let i=0;i<5;i++){
+ list.push({i,k,C:[C[0]+depth*world.px.at(t),C[1]+depth*world.py.at(t)],unit,str,still,frame:[a,k===0?(g.screenW+32)/unit:Math.hypot(dx,dy)/unit,Math.max(1,unit*surface.density),k===0?(g.screenH+32)/unit:horizon]})};
+ // MilestoneArtwork paints these films back-to-front. The body-local corona is separate.
+ for(const i of [3,1,0,4]){
   const earned=world.milestones[i]>=0,preview=world.preview===i;if(!earned&&!preview)continue;
   const age=Math.max(0,t-(preview?world.previewAt:world.milestones[i]));
   if(i===0&&!switchContrast.matches){const a=switchReduced.matches?3.77:preview&&(!earned||age<6.6)?age:(t-world.milestones[i])%23;if(a<6.6)add(i,0,[g.screenW/2,g.screenH/2],Math.min(g.w*.58,Math.max(218,g.h*.80)),a)}
   if(i===1){const unit=Math.min(g.w*.22,Math.max(79,g.h*.55));add(i,1,[g.x+g.w*.21+.018*unit,g.y+g.h*.30-.008*unit],unit,age)}
-  if(i===3){const unit=Math.min(g.w*.39,Math.max(140,g.h*.93));add(i,2,[g.x+g.w*.28+.062*unit,g.y+g.h*.42+.012*unit],unit,Math.min(9.4,age))}
+  if(i===3&&!switchContrast.matches){
+   const duration=9.4,still=switchReduced.matches||age>=duration;
+   const seconds=still?(preview&&switchReduced.matches?4.9:duration):age;
+   const unit=Math.min(g.w*.39,Math.max(140,g.h*.93));
+   add(i,2,[g.x+g.w*.28+.062*unit,g.y+g.h*.42+.012*unit],unit,seconds,1,0,still);
+  }
   if(i===4&&!switchContrast.matches){
    const G=[g.gx,g.gy],pose=stellarBodyPose(t),seconds=switchReduced.matches?0:age;
    if(pose.opacity>0)add(i,3,G,48*g.sc*pose.scale,seconds,pose.opacity,0);
@@ -77,6 +83,10 @@ class SkyRenderer{
  }
  film(f,w,h){
   this.program('film'+f.k,w,h);this.vec2('center',...f.C);this.f('unit',f.unit);this.f('strength',f.str);this.vec4('frame',...f.frame);
+  if(f.i===3){
+   this.gl.uniform1i(this.u.stillNova,f.still?1:0);
+   this.tex('poster',f.still?this.artTexture('milestone-nova'):this.textures.night,0);
+  }
   if(f.i===4){
    const still=switchReduced.matches;
    this.gl.uniform1i(this.u.stillCorona,still?1:0);
@@ -95,9 +105,8 @@ class SkyRenderer{
  if(nebula){this.vec4('gasRect',nebula.x,nebula.y,nebula.width,nebula.height);this.vec2('gasRidge',nebula.cx,nebula.cy)}
  this.rect();
  const films=fields(g,t);
- // The comet is an emitter in the natural sky. Its nucleus and both tails must
- // be in the sampled image before the lens and the opaque central body.
- gl.enable(gl.BLEND);for(const f of films)if(f.i===0)this.film(f,w,h);
+ // All distant films share the same optical field as the galaxy and stars.
+ gl.enable(gl.BLEND);for(const f of films)if(f.i!==4)this.film(f,w,h);
  this.batch(geometry.natural,w,h);
  paintSwitches(t,this.canvas,this.exposeSwitchField);
  paintHeldControls(t,this.canvas,this.exposeSwitchField);
@@ -121,7 +130,6 @@ class SkyRenderer{
  const names=['black-hole','ring-emission','front-disk','accretion-flow','photon-flow','lens-arcs','upload-glow','download-glow'];['shadow','ringArt','frontArt','plasma','photon','arcs','blue','red'].forEach((n,i)=>this.tex(n,names[i],i));this.rect();gl.disable(gl.SCISSOR_TEST)}
  if(world.star>.001){const pose=stellarBodyPose(t);if(pose.prominence>0){this.program('solar',w,h);this.vec2('center',g.gx,g.gy);this.f('scale',g.sc/(2*2*1.62)*pose.bodyScale);this.f('opacity',pose.opacity*pose.prominence);this.f('phase',pose.phase);for(const section of [-1,0,1,2,3]){gl.uniform1i(this.u.section,section);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,66,section===3?1:section===-1?22:29)}}}
  this.batch(geometry.front,w,h);
- for(const f of films)if(f.i!==0&&f.i!==4)this.film(f,w,h);
  gl.disable(gl.BLEND);this.copy(this.targets[1],null);this.program('glass',w,h);this.tex('image',this.targets[1].tx,0);
  const fade=world.chrome.at(t);if(fade>.002){const age=t-world.birth,death=t-world.death-world.deathTerminal,reach=1.26*Math.hypot(Math.max(g.gx,w-g.gx),Math.max(g.gy,h-g.gy))+20;let wave=0,power=0;
  if(age>=.075&&age<1.395){const u=clamp((age-.075)/1.32);wave=1+(reach-1)*(1-(1-u)**1.32);power=Math.sin(Math.PI*u)}else if(death>=0&&death<.42&&world.fromMass>.01){wave=140*g.sc*ease(death/.42);power=1-death/.42}
