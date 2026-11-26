@@ -1,6 +1,6 @@
 in vec2 uv; out vec4 frag;
 uniform sampler2D night,dawn,eclipse,mist,recovery,volume,gas;
-uniform vec2 size,aim;uniform vec4 tints;uniform float clock,horizon,observing,ion,gasAge,restoring;
+uniform vec2 size,aim,gasRidge;uniform vec4 tints,gasRect;uniform float clock,horizon,observing,ion,restoring;
 void main(){
  vec2 p=uv*size;vec2 q=(p-aim*25.+vec2(25.))/(size+50.);
  float split=clamp(horizon/size.y,.03,.98);
@@ -14,6 +14,12 @@ void main(){
  vec4 cloud=vec4(0);
  for(int i=0;i<8;i++){vec2 tile=vec2(float(i%4),float(i/4));vec4 c=texture(volume,(tile+clamp(field+float(i)*.0017*aim,.001,.999))/vec2(4,2));cloud.rgb+=c.rgb*c.a*(1.-cloud.a);cloud.a+=(1.-cloud.a)*c.a;}
  col=mix(col,col*(1.-cloud.a)+cloud.rgb*mix(vec3(.76,.86,1.05),vec3(1.15,1.03,.88),tints.z),.48);
- if(ion>.001){vec2 gs=vec2(textureSize(gas,0)),extent=size+32.;vec2 scale=gs*max(extent.x/gs.x,extent.y/gs.y);vec2 guv=.5+(p-.5*size-aim*2.8)/scale;vec4 g=texture(gas,guv);float v=.5-.5*cos(gasAge*6.2831853/19.);float ridge=clamp(1.-length((guv-vec2(.445+.31*v,.64-.29*v))/vec2(.19,.27)),0.,1.);col+=g.rgb*g.a*(.72+.85*ridge)*ion;}
+ if(ion>0.){
+   vec2 guv=(p-gasRect.xy)/gasRect.zw;
+   vec4 g=texture(gas,guv);
+   float ridge=clamp(1.-length((guv-gasRidge)/vec2(.19,.27)),0.,1.);
+   float coverage=1.-(1.-.70*g.a)*(1.-.50*ridge*g.a);
+   col=mix(col,g.rgb,coverage*ion);
+ }
  frag=vec4(col,1.);
 }

@@ -13,12 +13,22 @@ function fields(g,t){const list=[];
  for(let i=0;i<5;i++){
   const earned=world.milestones[i]>=0,preview=world.preview===i;if(!earned&&!preview)continue;
   const age=Math.max(0,t-(preview?world.previewAt:world.milestones[i]));
-  if(i===0){const a=preview?age:age%23;if(a<6.6)add(i,0,[g.screenW/2,g.screenH/2],Math.min(g.w*.58,Math.max(218,g.h*.80)),a)}
+  if(i===0&&!switchContrast.matches){const a=switchReduced.matches?3.77:preview&&(!earned||age<6.6)?age:(t-world.milestones[i])%23;if(a<6.6)add(i,0,[g.screenW/2,g.screenH/2],Math.min(g.w*.58,Math.max(218,g.h*.80)),a)}
   if(i===1){const unit=Math.min(g.w*.22,Math.max(79,g.h*.55));add(i,1,[g.x+g.w*.21+.018*unit,g.y+g.h*.30-.008*unit],unit,age)}
   if(i===3){const unit=Math.min(g.w*.39,Math.max(140,g.h*.93));add(i,2,[g.x+g.w*.28+.062*unit,g.y+g.h*.42+.012*unit],unit,Math.min(9.4,age))}
-  if(i===4){const G=[g.gx,g.gy];if(world.star>.001)add(i,3,G,48*g.sc*world.starSize/2,age,world.star,0);if(world.mass>.001)add(i,3,G,4*108*174/840*g.sc*world.mass,age,world.reveal,1)}
+  if(i===4&&!switchContrast.matches){
+   const G=[g.gx,g.gy],pose=stellarBodyPose(t),seconds=switchReduced.matches?0:age;
+   if(pose.opacity>0)add(i,3,G,48*g.sc*pose.scale,seconds,pose.opacity,0);
+   // Four shadow-art units, with the same scale as the actual 174-unit shadow plate.
+   if(world.mass>0)add(i,3,G,4*(108*174/840)*diskScale(g),seconds,world.reveal,1);
+  }
  }
  return list;
+}
+function skyLens(g){
+ const gesture=Math.abs(world.switchGesture),mass=Math.max(.0625*world.star,world.mass),radius=90*g.sc;
+ return {radius,stellarRadius:radius*Math.sqrt(Math.max(.0625,mass+.36*gesture)),
+     mass:clamp(mass+.18*gesture),hole:clamp(world.reveal+gesture*.45),standby:world.star};
 }
 class SkyRenderer{
  constructor(canvas){
@@ -31,7 +41,7 @@ class SkyRenderer{
    const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const info=gl.getActiveUniform(p,i);u[info.name]=gl.getUniformLocation(p,info.name)}this.p[name]={p,u};
    }catch(e){throw Error(name+' shader: '+e.message)}
  }
- this.textures={};for(const n of textureNames){if(n.startsWith('notification')||n.startsWith('milestone')||n==='task-sweep')continue;const tx=this.makeTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,artImages[n]);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);this.textures[n]=tx}
+ this.textures={};for(const n of textureNames){if(n.startsWith('notification')||n.startsWith('milestone')||n==='task-sweep')continue;this.artTexture(n)}
  this.targets=[0,1].map(()=>({f:gl.createFramebuffer(),tx:this.makeTexture()}));
  this.bVAO=gl.createVertexArray();gl.bindVertexArray(this.bVAO);const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,8,0);
  this.lines=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.lines);for(let i=1;i<=3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,48,(i-1)*16);gl.vertexAttribDivisor(i,1)}gl.bindVertexArray(null);this.w=0;this.h=0;
@@ -57,20 +67,47 @@ class SkyRenderer{
  vec4(k,a,b,c,d){const u=this.u[k];if(u!=null)this.gl.uniform4f(u,a,b,c,d)}
  tex(k,tx,i){const gl=this.gl;gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,typeof tx==='string'?this.textures[tx]:tx);gl.uniform1i(this.u[k],i)}
  rect(){this.gl.drawArrays(this.gl.TRIANGLES,0,3)}
+ artTexture(name){
+  if(!this.textures[name]){
+   const gl=this.gl,tx=this.makeTexture();gl.bindTexture(gl.TEXTURE_2D,tx);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,artImages[name]);gl.generateMipmap(gl.TEXTURE_2D);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);this.textures[name]=tx;
+  }
+  return this.textures[name];
+ }
+ film(f,w,h){
+  this.program('film'+f.k,w,h);this.vec2('center',...f.C);this.f('unit',f.unit);this.f('strength',f.str);this.vec4('frame',...f.frame);
+  if(f.i===4){
+   const still=switchReduced.matches;
+   this.gl.uniform1i(this.u.stillCorona,still?1:0);
+   this.tex('poster',still?this.artTexture(f.frame[3]>.5?'milestone-diamond':'milestone-corona'):this.textures.night,0);
+  }
+  this.rect();
+ }
  copy(src,dst){const gl=this.gl;gl.bindFramebuffer(gl.READ_FRAMEBUFFER,src.f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,dst);gl.blitFramebuffer(0,0,this.w,this.h,0,0,this.w,this.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);gl.bindFramebuffer(gl.FRAMEBUFFER,dst)}
  batch(b,w,h){if(!b.count)return;const gl=this.gl;this.program('stroke',w,h);gl.bindVertexArray(this.bVAO);gl.bindBuffer(gl.ARRAY_BUFFER,this.lines);gl.bufferData(gl.ARRAY_BUFFER,b.data.subarray(0,b.count*12),gl.STREAM_DRAW);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,b.count);gl.bindVertexArray(null)}
  clip(x,y,w,h,sw,sh){const gl=this.gl;gl.enable(gl.SCISSOR_TEST);let xa=Math.max(0,Math.floor(x*this.w/sw)),xb=Math.min(this.w,Math.ceil((x+w)*this.w/sw)),ya=Math.max(0,Math.floor((sh-y-h)*this.h/sh)),yb=Math.min(this.h,Math.ceil((sh-y)*this.h/sh));gl.scissor(xa,ya,Math.max(0,xb-xa),Math.max(0,yb-ya))}
  render(g,t,stable){const gl=this.gl,w=g.screenW,h=g.screenH;this.resize(w,h,surface.density,stable);gl.viewport(0,0,this.w,this.h);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[0].f);
  this.program('sky',w,h);['night','dawn','eclipse','mist'].forEach((n,i)=>this.tex(n,n,i));this.tex('volume','corona-volume',4);this.tex('gas','ionized-nebula',5);this.tex('recovery','amber',6);this.f('restoring',world.sky[4]);
  this.vec2('aim',world.px.at(t),world.py.at(t));this.vec4('tints',...world.sky);this.f('clock',t);this.f('horizon',g.y+g.h);this.f('observing',g.o);
- const previewGas=world.preview===2,gasStart=previewGas?world.previewAt:world.milestones[2];this.f('ion',previewGas||gasStart>=0?clamp((t-gasStart)/.24):0);this.f('gasAge',Math.max(0,t-gasStart));this.rect();
- gl.enable(gl.BLEND);this.batch(geometry.natural,w,h);
+ const nebula=ionizedNebulaFrame(g,t);
+ this.f('ion',nebula?nebula.opacity:0);
+ if(nebula){this.vec4('gasRect',nebula.x,nebula.y,nebula.width,nebula.height);this.vec2('gasRidge',nebula.cx,nebula.cy)}
+ this.rect();
+ const films=fields(g,t);
+ // The comet is an emitter in the natural sky. Its nucleus and both tails must
+ // be in the sampled image before the lens and the opaque central body.
+ gl.enable(gl.BLEND);for(const f of films)if(f.i===0)this.film(f,w,h);
+ this.batch(geometry.natural,w,h);
  paintSwitches(t,this.canvas,this.exposeSwitchField);
  paintHeldControls(t,this.canvas,this.exposeSwitchField);
  gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[1].f);gl.disable(gl.BLEND);this.program('lens',w,h);this.tex('image',this.targets[0].tx,0);this.vec2('center',g.gx,g.gy);
- const gesture=Math.abs(world.switchGesture),lensMass=Math.max(.0625*world.star,world.mass);
- this.f('radius',90*g.sc);this.f('stellarRadius',90*g.sc*Math.sqrt(Math.max(.0625,lensMass+.36*gesture)));this.f('mass',clamp(lensMass+.18*gesture));this.f('hole',clamp(world.reveal+gesture*.45));this.f('standby',world.star);this.rect();
- gl.enable(gl.BLEND);this.batch(geometry.rear,w,h);
+ const lens=skyLens(g);
+ this.f('radius',lens.radius);this.f('stellarRadius',lens.stellarRadius);this.f('mass',lens.mass);this.f('hole',lens.hole);this.f('standby',lens.standby);this.rect();
+ // CoronaArtwork follows the central body. Its light sits behind the seed,
+ // opaque event horizon and near disk, after the background lens.
+ gl.enable(gl.BLEND);for(const f of films)if(f.i===4)this.film(f,w,h);
+ this.batch(geometry.rear,w,h);
  const hold=world.switchGesture;
  if(world.reveal>.001){const sc=g.sc*(1-.34*Math.abs(hold)*world.reveal),R=116*sc*Math.max(.045,world.mass);this.clip(g.gx-R,g.gy-R,2*R,2*R,w,h);
  // The lens already consumed target 0. Reuse only the disk-sized rectangle to
@@ -82,9 +119,9 @@ class SkyRenderer{
  this.tex('rearMatter',this.targets[0].tx,8);gl.uniform1i(this.u.hasRearMatter,hasRear?1:0);
  for(const key of ['disk','photon','jet'])gl.uniformMatrix3fv(this.u[key+'Camera'],false,geometry.camera[key].inverse);
  const names=['black-hole','ring-emission','front-disk','accretion-flow','photon-flow','lens-arcs','upload-glow','download-glow'];['shadow','ringArt','frontArt','plasma','photon','arcs','blue','red'].forEach((n,i)=>this.tex(n,names[i],i));this.rect();gl.disable(gl.SCISSOR_TEST)}
- if(world.star>.001){this.program('solar',w,h);this.vec2('center',g.gx,g.gy);this.f('scale',g.sc/(2*2*1.62)*world.starSize*(1-.32*Math.abs(hold)));this.f('opacity',world.star);this.f('phase',(t/5.6)%1);for(const section of [-1,0,1,2,3]){gl.uniform1i(this.u.section,section);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,66,section===3?1:section===-1?22:29)}}
+ if(world.star>.001){const pose=stellarBodyPose(t);if(pose.prominence>0){this.program('solar',w,h);this.vec2('center',g.gx,g.gy);this.f('scale',g.sc/(2*2*1.62)*pose.bodyScale);this.f('opacity',pose.opacity*pose.prominence);this.f('phase',pose.phase);for(const section of [-1,0,1,2,3]){gl.uniform1i(this.u.section,section);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,66,section===3?1:section===-1?22:29)}}}
  this.batch(geometry.front,w,h);
- for(const f of fields(g,t)){this.program('film'+f.k,w,h);this.vec2('center',...f.C);this.f('unit',f.unit);this.f('strength',f.str);this.vec4('frame',...f.frame);this.rect()}
+ for(const f of films)if(f.i!==0&&f.i!==4)this.film(f,w,h);
  gl.disable(gl.BLEND);this.copy(this.targets[1],null);this.program('glass',w,h);this.tex('image',this.targets[1].tx,0);
  const fade=world.chrome.at(t);if(fade>.002){const age=t-world.birth,death=t-world.death-world.deathTerminal,reach=1.26*Math.hypot(Math.max(g.gx,w-g.gx),Math.max(g.gy,h-g.gy))+20;let wave=0,power=0;
  if(age>=.075&&age<1.395){const u=clamp((age-.075)/1.32);wave=1+(reach-1)*(1-(1-u)**1.32);power=Math.sin(Math.PI*u)}else if(death>=0&&death<.42&&world.fromMass>.01){wave=140*g.sc*ease(death/.42);power=1-death/.42}

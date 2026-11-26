@@ -43,6 +43,22 @@ function interpolate(a,b,t){return [mix(a[0],b[0],t),mix(a[1],b[1],t)]}
 function cubic(a,b,c,d,t){let s=1-t;return [s*s*s*a[0]+3*s*s*t*b[0]+3*s*t*t*c[0]+t*t*t*d[0],s*s*s*a[1]+3*s*s*t*b[1]+3*s*t*t*c[1]+t*t*t*d[1]]}
 function unit(a,b){const x=b[0]-a[0],y=b[1]-a[1],l=Math.hypot(x,y)||1;return [x/l,y/l]}
 function diskScale(g){return g.sc*Math.max(.045,world.mass)*(1-.34*Math.abs(world.switchGesture)*world.reveal)}
+// The seed, its prominence and its milestone corona share the body's transform.
+function stellarBodyPose(t){
+ const still=switchReduced.matches||switchContrast.matches;
+ const relit=world.death>=0, ignition=relit?t-world.death-world.deathTerminal-.35:0;
+ const resting=world.phase==='off'&&(!relit||ignition>=.30);
+ const phase=resting&&!still?(Math.max(0,relit?ignition-.30:t-world.phaseAt)%6)/6:0;
+ const breath=.5-.5*Math.cos(phase*TAU);
+ let scale=1,opacity=1;
+ if(resting&&!still){
+  scale=(.95+.12*breath)*(1-.32*Math.abs(world.switchGesture));opacity=.82+.18*breath;
+ }else if(relit&&world.phase==='off'&&!still){
+  const fade=smooth(0,.30,ignition);scale-=.05*fade;opacity-=.18*fade;
+ }
+ return {scale:world.starSize*scale,bodyScale:scale,opacity:world.star*opacity,phase,
+         prominence:resting&&!still?(relit?1-(1-clamp((ignition-.30)/.08))**3:1):0};
+}
 function diskAxes(x,y){return [cTilt*x+sTilt*y,-sTilt*x+cTilt*y]}
 function orbitalPhase(a,t){return TAU*(a.seed%1000)/1000+t*(.024+(a.i%4)*.008)}
 function accretionPath(star,g,angle,r,orbitBlend,windowAngle=angle){
@@ -249,7 +265,7 @@ function makeGeometry(g,t){
     let old=path.wake(0,age);for(let j=1;j<=42;j++){const tail=j/42,c=path.wake(tail,age);(c[2]?front:diskRear).line(old,c,blendColor(a.rgb,palette.pearl,clamp(age/3.42)),.38*(1-.85*tail)*clamp(1-age/3.42),1.8*(1-.6*tail));old=c}
   }else{const q=clamp(u/.82),s=f.from||path.entry,b=[g.gx-g.sc*100,g.gy-g.sc*40],end=cubic(s,b,[p[0]+50,p[1]-22],p,q);f.head=end;front.dot(end,a.rgb,1-q,8);front.line(cubic(s,b,[p[0]+50,p[1]-22],p,Math.max(0,q-.075)),end,a.rgb,.85*(1-q),2.5)}
  }
- if(world.star>.001){const breath=.5-.5*Math.cos(t*TAU/5.6),r=g.sc*.375*world.starSize*(.95+.12*breath)*(1-.32*Math.abs(world.switchGesture)),a=world.star*(.82+.18*breath),tint=blendColor(palette.stellar,palette.gold,world.sky[1]+world.sky[2]);
+ if(world.star>.001){const pose=stellarBodyPose(t),r=g.sc*.375*pose.scale,a=pose.opacity,tint=blendColor(palette.stellar,palette.gold,world.sky[1]+world.sky[2]);
  front.dot(G,tint,.30*a,39*r,33*r,6);front.dot(G,tint,.68*a,31.5*r,31.5*r,6);front.dot(G,tint,.83*a,14.7*r,14.7*r,6);
  front.line([G[0]-12.18*r,G[1]],[G[0]+12.18*r,G[1]],tint,.61*a,.62*r);front.line([G[0],G[1]-9.66*r],[G[0],G[1]+9.66*r],tint,.61*a,.62*r);
  front.dot(G,tint,a,4.2*r,4.2*r,3);front.dot(G,palette.white,.92*a,1.93*r,1.93*r,3);front.dot(G,palette.white,.93*a,16*r,13*r,5);}

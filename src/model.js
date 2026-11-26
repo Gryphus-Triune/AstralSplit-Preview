@@ -79,3 +79,20 @@ function chartLayout(w,h,t){
  const gx=mix(x+mix(rx,ex,room),w*.50,o)+world.px.at(t)*5,gy=mix(y+mix(ry,ey,room),h*.49,o)+world.py.at(t)*5;
  return {x,y,w:width,h:ch,gx,gy,sc,resting,expanded,listTop:56+statusH+height,statusH,o,room,screenW:w,screenH:h};
 }
+
+// StellarObservatory.DrawDeepSky covers the window plus a 16 DIP overscan.
+// The moving light is a second masked copy of the same plate.
+function ionizedNebulaFrame(g,t) {
+ const preview=world.preview===2,earned=world.milestones[2]>=0;
+ if((!preview&&!earned)||switchContrast.matches)return null;
+ const image=artImages['ionized-nebula'];
+ const fit=Math.max((g.screenW+32)/image.width,(g.screenH+32)/image.height);
+ const width=image.width*fit,height=image.height*fit;
+ const age=preview?Math.max(0,t-world.previewAt):t;
+ const wave=switchReduced.matches ? .5 : .5-.5*Math.cos(age*TAU/19);
+ return {
+   x:(g.screenW-width)/2+2.8*world.px.at(t),y:(g.screenH-height)/2+2.8*world.py.at(t),
+   width,height,cx:.445+.31*wave,cy:.64-.29*wave,
+   opacity:preview&&!earned&&!switchReduced.matches?clamp(age/.24):1
+ };
+}
