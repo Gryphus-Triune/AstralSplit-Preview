@@ -16,5 +16,8 @@ void main(){float a;vec3 hue=color.rgb;
  else if(pen.z<7.5){hue=mix(vec3(1.),hue,smoothstep(0.,.85,r))*(1.-.40*smoothstep(.85,1.,r));a=1.-smoothstep(max(.45,1.-fwidth(r)),1.,r);}
  else if(pen.z<8.5)a=r<.25?mix(1.,.4,4.*r):r<.6?mix(.4,.12,(r-.25)/.35):.12*(1.-r)/.4;
  else if(pen.z<9.5){float x=abs(local.x);float edge=pow(1.-x,1.6)-abs(local.y);a=smoothstep(-.4*fwidth(edge),max(.001,.4*fwidth(edge)),edge)*(1.-x);}
- else a=r<.25?mix(1.,.32,4.*r):.32*(1.-r)/.75;}
+ else if(pen.z<10.5)a=r<.25?mix(1.,.32,4.*r):.32*(1.-r)/.75;
+ else a=r<.57?0.:r<.618?.24*(r-.57)/.048:r<.646?mix(.24,.97,(r-.618)/.028):
+    r<.669?mix(.97,.64,(r-.646)/.023):r<.733?mix(.64,.15,(r-.669)/.064):
+    r<.82?mix(.15,.05,(r-.733)/.087):.05*(1.-r)/.18;}
  a*=color.a;frag=vec4(hue*a,a);}

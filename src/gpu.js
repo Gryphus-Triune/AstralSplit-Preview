@@ -32,9 +32,10 @@ function fields(g,t){const list=[];
  return list;
 }
 function skyLens(g){
- const gesture=Math.abs(world.switchGesture),mass=Math.max(.0625*world.star,world.mass),radius=90*g.sc;
+ const managed=typeof coreMotion!=='undefined'&&((world.birth>=0&&world.birth===coreMotion.birth)||(world.death>=0&&world.death===coreMotion.death));
+ const gesture=Math.abs(world.switchGesture),mass=managed?coreMotion.lensMass:Math.max(.0625*world.star,world.mass),radius=90*g.sc;
  return {radius,stellarRadius:radius*Math.sqrt(Math.max(.0625,mass+.36*gesture)),
-     mass:clamp(mass+.18*gesture),hole:clamp(world.reveal+gesture*.45),standby:world.star};
+     mass:clamp(mass+.18*gesture),hole:clamp((managed?coreMotion.lensHole:world.reveal)+gesture*.45),standby:managed?coreMotion.starLight:world.star};
 }
 class SkyRenderer{
  constructor(canvas){
@@ -118,13 +119,16 @@ class SkyRenderer{
  gl.enable(gl.BLEND);for(const f of films)if(f.i===4)this.film(f,w,h);
  this.batch(geometry.rear,w,h);
  const hold=world.switchGesture;
- if(world.reveal>.001){const sc=g.sc*(1-.34*Math.abs(hold)*world.reveal),R=116*sc*Math.max(.045,world.mass);this.clip(g.gx-R,g.gy-R,2*R,2*R,w,h);
+ if(world.reveal>.001){const sc=g.sc*(1-.34*Math.abs(hold)*world.reveal),disk=currentDisk(t),R=116*sc*Math.max(.045,world.mass,disk.size);this.clip(g.gx-R,g.gy-R,2*R,2*R,w,h);
  // The lens already consumed target 0. Reuse only the disk-sized rectangle to
  // place the far lanes above the emitting gas and below the opaque shadow.
  const hasRear=geometry.diskRear.count>0;
  if(hasRear){gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[0].f);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
   this.batch(geometry.diskRear,w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[1].f);}
- this.program('core',w,h);this.vec2('center',g.gx,g.gy);this.vec2('aim',world.px.at(t),world.py.at(t));this.vec4('phase',Math.max(.045,world.mass),world.ring,world.reveal,0);this.f('scale',sc);this.f('clock',t);this.f('load',clamp((world.up+world.down)/12e6));this.f('upload',clamp(world.up/5e6));this.f('burst',Math.pow(Math.max(0,Math.sin(t*1.42)),24)*clamp(world.down/9e6));
+ this.program('core',w,h);this.vec2('center',g.gx,g.gy);this.vec2('aim',world.px.at(t),world.py.at(t));this.vec4('phase',Math.max(.00001,world.mass),disk.gain,world.reveal,disk.size);this.vec4('orbits',...disk.angles);gl.uniform1i(this.u.sectorMask,disk.mask?1:0);if(disk.mask)gl.uniform1fv(this.u['exposure[0]'],formingDust.levels);this.f('scale',sc);this.f('clock',t);this.f('load',clamp((world.up+world.down)/12e6));this.vec2('limbLight',trafficState.limbs[0].at(t),trafficState.limbs[1].at(t));
+ const flare=trafficState.flare(t);this.vec4('flare',...flare);
+ if(flare[1]||flare[3])diskTrafficAtlas();
+ this.tex('flareArt',artImages['disk-traffic']?this.artTexture('disk-traffic'):this.textures['upload-glow'],10);
  this.tex('rearMatter',this.targets[0].tx,8);gl.uniform1i(this.u.hasRearMatter,hasRear?1:0);
  for(const key of ['disk','photon','jet'])gl.uniformMatrix3fv(this.u[key+'Camera'],false,geometry.camera[key].inverse);
  const names=['black-hole','ring-emission','front-disk','accretion-flow','photon-flow','lens-arcs','upload-glow','download-glow'];['shadow','ringArt','frontArt','plasma','photon','arcs','blue','red'].forEach((n,i)=>this.tex(n,names[i],i));this.rect();gl.disable(gl.SCISSOR_TEST)}

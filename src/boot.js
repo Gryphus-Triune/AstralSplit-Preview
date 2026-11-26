@@ -24,7 +24,7 @@ function moveWindow(t){const f=where(t),[sw,sh]=stageSize(),shell=world.shell;le
    const phase=shell.kind==='launch'?u:1-u;const v=clamp((phase-.555)/.445),rem=1-v,expand=1-(1+4*v)*rem**4;
    scale*=Math.max(.001,expand);x+=f.w*(f.s-scale)/2;y+=f.h*(f.s-scale)/2;alpha=smooth(.555,.735,phase);
    if(shell.trayOnly)alpha=0;
-  if(u>=1){if(shell.kind==='quit'){world.exited=true;world.visible=false;world.hiddenKind='quit';$('tray').hidden=true;world.preview=-1}
+  if(u>=1){if(shell.kind==='quit'){world.exited=true;world.visible=false;world.hiddenKind='quit';$('tray').hidden=true;world.preview=-1;settleSelectionFlights()}
    else{world.visible=true;world.hiddenKind=''}world.shell=null;}
  }
  if(!world.visible&&!world.shell)alpha=0;
@@ -37,7 +37,7 @@ function moveWindow(t){const f=where(t),[sw,sh]=stageSize(),shell=world.shell;le
 let trayCatchAt=-Infinity;
 function finishWindowFlight(flight,t,landed){
  world.visible=!flight.hiding;world.hiddenKind=flight.hiding?flight.kind:'';world.shell=null;
- if(flight.hiding)world.preview=-1;
+ if(flight.hiding){world.preview=-1;settleSelectionFlights()}
  trayCatchAt=landed&&flight.hiding&&flight.kind==='tray'?t:-Infinity;
  requestFrame(); // retire the last presented overlay even when the scene goes to sleep
 }
@@ -64,9 +64,9 @@ function restoreShell(){
  const kind=world.hiddenKind||world.shell.kind;
  if(kind==='tray'||kind==='task')aimWindowFlight(kind,false,time());
 }
-function relaunch(){const t=time();world.exited=false;world.visible=true;world.hiddenKind='';world.desired=false;world.phase='off';world.birth=world.death=-999;world.mass=world.room=world.reveal=world.ring=0;world.star=world.starSize=1;world.total=0;world.milestones.fill(-1);world.flights=[];world.clicks=[];world.preview=-1;world.obs.to(0,0,t);world.chrome.to(1,0,t);world.observing=world.zoomed=false;world.details=false;$('details-content').hidden=true;world.shiftX=world.shiftY=0;world.skyTarget=0;world.sky.set([1,0,0,0,0]);world.skyFrom=[1,0,0,0,0];world.skyT=-50;
+function relaunch(){const t=time();world.exited=false;world.visible=true;world.hiddenKind='';world.desired=false;world.phase='off';world.birth=world.death=-999;resetCoreMotion();world.mass=world.room=world.reveal=world.ring=0;world.star=world.starSize=1;world.total=0;world.milestones.fill(-1);world.flights=[];world.clicks=[];world.preview=-1;world.obs.to(0,0,t);world.chrome.to(1,0,t);world.observing=world.zoomed=false;world.details=false;$('details-content').hidden=true;world.shiftX=world.shiftY=0;world.skyTarget=0;world.sky.set([1,0,0,0,0]);world.skyFrom=[1,0,0,0,0];world.skyT=-50;
  for(const a of apps){a.selected=[2,6,8].includes(a.i);a.bytes=a.rate=0;a.change=-99;a.oldSearchTo=null;a.hover.snap(0);resetHeat(a);a.link.to(0,0,t);a.selection.snap(+a.selected);clearRemoval(a);uiRows.get(a.i).classList.remove('lit')}
- world.px.snap(0);world.py.snap(0);world.switchGesture=world.up=world.down=0;world.query='';$('search').value='';updateSearch();selectTab('all');world.sort='memory';setSortFace('memory',false);$('sort-glider').style.transform='translateX(calc(100% + 4px))';
+ world.px.snap(0);world.py.snap(0);world.switchGesture=world.up=world.down=0;trafficState.reset();world.query='';$('search').value='';updateSearch();selectTab('all');world.sort='memory';setSortFace('memory',false);$('sort-glider').style.transform='translateX(calc(100% + 4px))';
  for(const opt of sortPanel.querySelectorAll('button'))opt.setAttribute('aria-checked',String(opt.dataset.sort==='memory'));
  world.hover=-1;world.vpn='星云自动识别';$('vpn').textContent='VPN 网卡 ﹀';$('details-button').setAttribute('aria-expanded','false');$('details-button').querySelector('i').style.transform='';$('tray').hidden=false;document.body.classList.remove('observing');$('observe-label').textContent='星海观测';$('observe').setAttribute('aria-pressed','false');renderRows();syncSwitches();updateStatus();
  world.shell={kind:'launch',hiding:false,at:t,duration:1.13};requestFrame()}
@@ -74,22 +74,27 @@ function setObserving(on){if(world.observing===on)return;const t=time();world.ob
  // A menu can be opened again with Home in the observatory. An active preview
  // remains visible across this camera movement until explicitly cleared/closed.
  resetSortEntrance();clearTimeout(sortTimer);sortTimer=0;$('sort').setAttribute('aria-expanded','false');
- for(const e of [sortPanel,$('vpn-menu'),$('history')])e.hidden=true;
+ for(const e of [sortPanel,$('vpn-menu'),$('history'),$('app-connections')])e.hidden=true;
+ connectionApp=null;
  if(on){world.chrome.to(0,.18,t);world.obs.to(1,.48,t+.13,[.32,0,.14,1])}
  else{world.obs.to(0,.45,t,[.35,0,.19,1]);world.chrome.to(1,.22,t+.45)}
  document.body.classList.toggle('observing',on);$('observe-label').textContent=on?'退出观测':'星海观测';$('observe').title=on?'退出观测；触屏长按可打开特效菜单':'星海观测';$('observe').setAttribute('aria-pressed',on);requestFrame()}
 let skyPointer=null;
 function localPoint(e){const r=$('window').getBoundingClientRect();return [(e.clientX-r.left)*surface.w/r.width,(e.clientY-r.top)*surface.h/r.height]}
-function hitStar(p){let best=-1,d=13;geometry.stars.forEach((v,i)=>{const m=Math.hypot(v[0]-p[0],v[1]-p[1]);if(m<d){best=i;d=m}});return best}
 function initPointer(){const target=$('sky-input');
  $('window').addEventListener('pointermove',e=>{const p=localPoint(e),g=geometry.chart;world.px.to(clamp(p[0]/surface.w*2-1,-1,1),8);world.py.to(clamp(p[1]/surface.h*2-1,-1,1),8);
  if(g){world.tiltX.to(clamp((p[0]-g.x)/g.w*2-1,-1,1),8);world.tiltY.to(clamp((p[1]-g.y)/g.h*2-1,-1,1),8)}},{passive:true});
  $('window').addEventListener('pointerleave',()=>{world.px.to(0,8);world.py.to(0,8);world.tiltX.to(0,8);world.tiltY.to(0,8)});
- target.onpointerdown=e=>{if(e.button!==0)return;target.setPointerCapture(e.pointerId);skyPointer={id:e.pointerId,p:localPoint(e),cx:e.clientX,cy:e.clientY}};
+ target.onpointerdown=e=>{
+     if(e.button!==0)return;
+     const idx=hitStar(localPoint(e));
+     if(idx>=0){skyPointer=null;e.stopPropagation();inspectStar(idx);return}
+     target.setPointerCapture(e.pointerId);
+     skyPointer={id:e.pointerId,cx:e.clientX,cy:e.clientY};
+ };
  target.onpointermove=e=>{if(e.pointerType!=='touch')setHover(hitStar(localPoint(e)))};
  target.onpointerleave=()=>setHover(-1);target.onpointercancel=()=>{skyPointer=null};
- target.onpointerup=e=>{if(!skyPointer||e.pointerId!==skyPointer.id)return;const p=localPoint(e),click=Math.hypot(e.clientX-skyPointer.cx,e.clientY-skyPointer.cy)<8;skyPointer=null;if(!click)return;const idx=hitStar(p);if(idx>=0){setHover(idx);const r=uiRows.get(idx);if(!world.observing&&r.isConnected)smoothScroll(r.offsetTop-list.clientHeight*.42)}
- else world.clicks.push({x:p[0]/surface.w,y:p[1]/surface.h,t:time()});};
+ target.onpointerup=e=>{if(!skyPointer||e.pointerId!==skyPointer.id)return;const p=localPoint(e),click=Math.hypot(e.clientX-skyPointer.cx,e.clientY-skyPointer.cy)<8;skyPointer=null;if(click)world.clicks.push({x:p[0]/surface.w,y:p[1]/surface.h,t:time()});};
  let drag=null;const cap=$('caption');cap.addEventListener('pointerdown',e=>{if(e.target!==cap||world.observing||e.button!==0)return;drag=[e.clientX,e.clientY,world.shiftX,world.shiftY];cap.setPointerCapture(e.pointerId)});
  cap.addEventListener('pointermove',e=>{if(!drag)return;world.shiftX=clamp(drag[2]+e.clientX-drag[0],-surface.sw*.34,surface.sw*.34);world.shiftY=clamp(drag[3]+e.clientY-drag[1],-surface.sh*.26,surface.sh*.30);world.px.to(clamp((e.clientX-drag[0])/85,-1,1),8)});
  cap.onpointerup=cap.onpointercancel=()=>{drag=null};
@@ -98,15 +103,10 @@ function initPointer(){const target=$('sky-input');
 function paintLabels(g,t){const wrap=$('star-labels');
  for(const a of apps){let el=labels.get(a.i);if(!el){el=document.createElement('span');el.className='star-label';el.textContent=a.name;labels.set(a.i,el);wrap.append(el)}
  const show=a.selected||world.hover===a.i||(world.query&&matchName(a));let opacity=show?world.query&&!matchName(a)?.25:.93:0;
- if(!a.selected&&world.hover===a.i)opacity=Math.max(.2,a.hover.at(t));el.hidden=!show;if(!show)continue;const p=geometry.stars[a.i];el.style.left=p[0]+'px';el.style.top=p[1]+'px';el.style.opacity=String(opacity)}
+ if(!a.selected&&world.hover===a.i)opacity=Math.max(.2,a.hover.at(t));opacity*=geometry.starOpacity[a.i];el.hidden=opacity<.003;if(el.hidden)continue;const p=geometry.stars[a.i];el.style.left=p[0]+'px';el.style.top=p[1]+'px';el.style.opacity=String(opacity)}
  let caption=$('core-name');if(!caption){caption=document.createElement('span');caption.id='core-name';caption.className='star-label core';wrap.append(caption)}
  const rest=[g.gx-31,g.gy+40*g.sc/2+1],C=[g.gx-31,Math.min(g.y+g.h-15,g.gy+52*g.sc+1)];caption.style.left=mix(rest[0],C[0],g.room)+'px';caption.style.top=mix(rest[1],C[1],g.room)+'px';caption.textContent=world.phase==='preparing'?'恒星 / 等待':world.mass>.32?'黑洞 / TUN':'恒星 / 待命';
 }
-let lastTraffic=0;const chartSeries=[new Float32Array(52),new Float32Array(52)];
-function traffic(t){if(t-lastTraffic<.09)return;lastTraffic=t;const cv=$('traffic'),ctx=cv.getContext('2d');ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,157,43);const live=world.phase==='live';
- [world.up,world.down].forEach((rate,i)=>{const ar=chartSeries[i];ar.copyWithin(0,1);ar[51]=live?rate/8e6:0;let base=12+21*i;ctx.font='10px "Segoe UI", sans-serif';ctx.fillStyle='#c4cddd';ctx.fillText(i?'上联':'TUN',0,base);ctx.strokeStyle=i?'#dfb29c':'#b4cfe8';ctx.globalAlpha=.77;ctx.beginPath();
- if(live){for(let j=0;j<52;j++){const x=34+j*1.35,y=base-2-clamp(ar[j])*9;(j?ctx.lineTo:ctx.moveTo).call(ctx,x,y)}ctx.stroke();ctx.fillStyle=i?'#ffd7c1':'#d2ecff';ctx.beginPath();ctx.arc(103,base-2-clamp(ar[51])*9,1.6,0,TAU);ctx.fill()}
- ctx.globalAlpha=1;ctx.fillStyle='#d8dee9';ctx.textAlign='right';ctx.fillText(live?(rate/1e6).toFixed(1)+' MB/s':'–',151,base);ctx.textAlign='left';});}
 let lastTaskFrame=-2,skipTaskBirth=-1,traySize=32,trayRequested=32,lastCatchStep=0;
 function trayArt(t){
  const catching=t-trayCatchAt,glint=!switchReduced.matches&&!switchContrast.matches&&catching>=0&&catching<.62?Math.round(10*Math.sin(Math.PI*catching/.62)):0;
@@ -146,7 +146,7 @@ function render(ms){frameId=0;const t=ms*.001,dt=world.last?Math.min(.15,Math.ma
  if(key!==lastLayout){$('apps').style.top=g.listTop+'px';$('status').style.height=g.statusH+'px';lastLayout=key;updateScrollbar()}
  const chrome=clamp(world.chrome.at(t));$('window').style.setProperty('--chrome',String(chrome));for(const e of document.querySelectorAll('.chrome')){e.classList.toggle('no-chrome',chrome<.001);e.inert=chrome<.001}
  if(world.scrollActive){const y=world.scroll.at(t);list.scrollTop=y;if(Math.abs(y-world.scroll.goal)<.35){list.scrollTop=world.scroll.goal;world.scrollActive=false}}
- makeGeometry(g,t);renderer.render(g,t,!world.shell&&Math.abs(world.obs.at(t)-world.obs.b)<.001);paintLabels(g,t);traffic(t);
+ makeGeometry(g,t);renderer.render(g,t,!world.shell&&Math.abs(world.obs.at(t)-world.obs.b)<.001);paintLabels(g,t);paintFlightOverlay(t);traffic(t);refreshAppConnections(t);
  }transit(t);
  if(flight?.finished)finishWindowFlight(flight,t,true);
  }catch(e){if(!frameProblem){frameProblem=true;console.error(e);toast('绘制出现问题，请重新打开页面。',5000)}}

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src"
 ART = SOURCE / "art"
 SCRIPTS = (
-    "model.js", "geometry.js", "gpu.js", "compat.js", "switch-glass.js",
+    "model.js", "formation.js", "traffic.js", "geometry.js", "selection-flight.js", "gpu.js", "compat.js", "switch-glass.js",
     "switch.js", "held-controls.js", "ui.js", "window-flight.js", "boot.js",
 )
 SHADERS = (

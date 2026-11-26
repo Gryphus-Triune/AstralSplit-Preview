@@ -13,10 +13,22 @@ const icons={
 function iconFor(a){const content=icons[a.icon]||'<rect x="1" y="1" width="30" height="30" rx="8" fill="'+a.color+'"/><path d="M7 10h18v12H7Z M10 13l4 3-4 3m6 0h4" fill="none" stroke="#203245" stroke-width="1.8" stroke-linejoin="round"/>';return '<svg viewBox="0 0 32 32" aria-hidden="true">'+content+'</svg>'}
 function setHover(i){if(world.hover===i)return;world.hover=i;for(const a of apps){a.hover.to(i===a.i?1:0,15);uiRows.get(a.i)?.classList.toggle('lit',a.i===i)}}
 function makeRow(a){const row=document.createElement('div');row.className='row';row.dataset.i=String(a.i);row.style.setProperty('--ink',a.color);
- row.innerHTML='<div class="icon">'+iconFor(a)+'</div><div class="names"><strong></strong><small></small></div><div class="mem"></div><div class="route"></div><button class="switch" role="switch" aria-checked="false"><span class="thumb"></span></button>';row.querySelector('strong').textContent=a.name;row.querySelector('small').textContent=a.exe+' · '+a.count+' 个进程';row.querySelector('.mem').textContent=a.mem.toFixed(2)+'%';
+ row.innerHTML='<div class="icon">'+iconFor(a)+'</div><button type="button" class="names" aria-haspopup="dialog"><strong></strong><small></small></button><div class="mem"></div><div class="route"></div><button class="switch" role="switch" aria-checked="false"><span class="thumb"></span></button>';row.querySelector('strong').textContent=a.name;row.querySelector('small').textContent=a.exe+' · '+a.count+' 个进程';row.querySelector('.mem').textContent=a.mem.toFixed(2)+'%';
  const sw=row.querySelector('.switch');sw.setAttribute('aria-label',a.name+' 分流');bindSwitch(sw,()=>a.selected,on=>changeApp(a,on),a);
  row.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')setHover(a.i)});row.addEventListener('pointerleave',()=>{if(world.hover===a.i)setHover(-1);scheduleRemoval(a)});
- row.addEventListener('click',e=>{if(!e.target.closest('button'))changeApp(a,!a.selected)});uiRows.set(a.i,row);return row}
+ const name=row.querySelector('.names');
+ name.setAttribute('aria-label','查看 '+a.name+' 的连接详情');
+ let origin=null;
+ row.addEventListener('pointerdown',e=>{origin=e.button===0&&!e.target.closest('.switch')?localPoint(e):null});
+ row.addEventListener('pointercancel',()=>{origin=null});
+ row.addEventListener('click',e=>{
+     if(e.target.closest('.switch'))return;
+     const point=localPoint(e);
+     const isTap=origin&&Math.abs(point[0]-origin[0])<=4&&Math.abs(point[1]-origin[1])<=4;
+     origin=null;
+     if(e.detail===0||isTap)openAppConnections(a,name);
+ });
+ uiRows.set(a.i,row);return row}
 function rowUpdate(a){const r=uiRows.get(a.i);r.classList.toggle('selected',a.selected);r.classList.toggle('tx',a.selected&&world.phase==='live');r.querySelector('.route').textContent=a.selected?'已选 TUN':world.phase==='live'?'直接联网':''}
 function scheduleRemoval(a){const plan=pendingRows.get(a.i);if(!plan||a.selected)return;clearTimeout(plan.timer);plan.timer=setTimeout(()=>{const row=uiRows.get(a.i);if(!pendingRows.has(a.i)||world.tab!=='selected'||a.selected)return;
  if(row.matches(':hover')&&world.hover===a.i)return;plan.animation=row.animate([{height:'52px',opacity:.55},{height:'0',opacity:0}],{duration:240,easing:'cubic-bezier(.3,0,.1,1)',fill:'forwards'});plan.animation.onfinish=()=>{if(pendingRows.get(a.i)!==plan)return;pendingRows.delete(a.i);plan.animation.cancel();row.classList.remove('pending');renderRows()}},Math.max(0,600-(performance.now()-plan.at)))}
@@ -52,12 +64,51 @@ function updateSearch(){const old=apps.filter(matchName);
  if(world.query)for(let i=1;i<old.length;i++){const a=old[i-1];a.oldSearchTo=old[i].i;a.oldSearch=new Spring(world.searchInk.at());a.oldSearch.to(0,16)}
  world.query=$('search').value;world.searchInk.snap(0);world.searchInk.to(world.query?1:0,10);$('clear-search').hidden=!world.query;document.querySelector('kbd').hidden=!!world.query;world.scrollActive=false;list.scrollTop=0;renderRows()}
 let focusBeforeMenu=null,sortTimer=0,sortEntrance=[],sortExit=null;
+let connectionApp=null, connectionSampleAt=0;
+function connectionAmount(bytes) {
+    if(bytes<1024)return Math.round(bytes)+' B';
+    if(bytes<1048576)return (bytes/1024).toFixed(1)+' KiB';
+    if(bytes<1073741824)return (bytes/1048576).toFixed(1)+' MiB';
+    return (bytes/1073741824).toFixed(2)+' GiB';
+}
+function refreshAppConnections(t,force=false) {
+    if(!connectionApp||(!force&&t<connectionSampleAt))return;
+    connectionSampleAt=t+.25;
+    const app=connectionApp,live=world.phase==='live';
+    const tunnel=world.vpn==='星云自动识别'?'VPN 网卡（自动识别）':world.vpn;
+    $('connection-summary').textContent=live?'模拟出口 · '+(app.selected?tunnel:'直连上联'):
+        world.phase==='preparing'?'正在等待模拟线路就绪':'分流已关闭 · 当前没有连接记录';
+    $('connection-rule').textContent=app.selected?'通过 VPN 网卡':'直接联网';
+    $('connection-rates').textContent=live?'↑ '+formatAdapterRate(app.sentRate)+'　 ↓ '+formatAdapterRate(app.receivedRate):'暂无活动连接';
+    $('connection-bytes').textContent=connectionAmount(app.bytes);
+}
+function openAppConnections(app,anchor) {
+    const card=$('app-connections');
+    closeMenus(false,card);
+    connectionApp=app;
+    focusBeforeMenu=anchor;
+    $('connection-name').textContent=app.name;
+    $('connection-path').textContent=app.path;
+    card.hidden=false;
+    refreshAppConnections(time(),true);
+    card.querySelector('.close-menu').focus({preventScroll:true});
+}
+function inspectStar(index) {
+    const app=apps[index];
+    setHover(index);
+    if(world.observing){openAppConnections(app,$('observe'));return}
+    if(world.tab==='selected'&&!app.selected)selectTab('all');
+    if(!matchName(app)){$('search').value='';updateSearch()}
+    const row=uiRows.get(index);
+    smoothScroll(row.offsetTop-(list.clientHeight-row.offsetHeight)/2);
+    openAppConnections(app,row.querySelector('.names'));
+}
 function resetSortEntrance() {
     for (const animation of sortEntrance) animation.cancel();
     sortEntrance=[];
     if(sortExit){sortExit.onfinish=null;sortExit.cancel();sortExit=null;}
 }
-function closeMenus(restore=false,except=null){clearTimeout(sortTimer);sortTimer=0;for(const el of [sortPanel,$('vpn-menu'),$('dev'),$('history'),$('tray-menu')]){if(el===except)continue;if(!el.hidden&&el===$('dev'))world.preview=-1;el.hidden=true}
+function closeMenus(restore=false,except=null){clearTimeout(sortTimer);sortTimer=0;if(except!==$('app-connections'))connectionApp=null;for(const el of [sortPanel,$('vpn-menu'),$('dev'),$('history'),$('app-connections'),$('tray-menu')]){if(el===except)continue;if(!el.hidden&&el===$('dev'))world.preview=-1;el.hidden=true}
  if(except!==sortPanel){resetSortEntrance();$('sort').setAttribute('aria-expanded','false')}if(except!==$('vpn-menu'))$('vpn').setAttribute('aria-expanded','false');if(restore&&focusBeforeMenu?.isConnected)focusBeforeMenu.focus({preventScroll:true})}
 function anchorMenu(id,anchor) {
     const panel=$(id), win=$('window').getBoundingClientRect(), r=anchor.getBoundingClientRect(), sc=win.width/surface.w;

@@ -79,32 +79,7 @@ function meteorPoint(f, outgoing, t) {
 // Match the seeded System.Random used by the desktop release. The three calls
 // per grain are in emission order so both paths show the same constellation.
 function meteorGrains() {
-    const slots = new Int32Array(56), max = 2147483647;
-    let last = 161803398 - 701, next = 1;
-    slots[55] = last;
-    for (let i = 1; i < 55; i++) {
-        const j = 21*i % 55;
-        slots[j] = next;
-        next = last - next;
-        if (next < 0) next += max;
-        last = slots[j];
-    }
-    for (let pass = 0; pass < 4; pass++) {
-        for (let i = 1; i <= 55; i++) {
-            const value = slots[i] - slots[1 + (i + 30) % 55];
-            slots[i] = value < 0 ? value + max : value;
-        }
-    }
-    let a = 0, b = 21;
-    function sample() {
-        a = a % 55 + 1;
-        b = b % 55 + 1;
-        let n = slots[a] - slots[b];
-        if (n === max) n--;
-        if (n < 0) n += max;
-        slots[a] = n;
-        return n / max;
-    }
+    const sample=desktopRandom(701);
     return Array.from({length:46}, () => ({angle:sample()*TAU, radius:.26 + .41*sample(), size:.75 + 2.1*sample()}));
 }
 const flightGrains = meteorGrains();

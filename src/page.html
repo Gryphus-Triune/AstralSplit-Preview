@@ -9,6 +9,7 @@
 <div id="window" role="region" aria-label="星云分流">
  <canvas id="sky" aria-hidden="true"></canvas><canvas id="fallback" aria-hidden="true" hidden></canvas>
  <div id="sky-input" aria-label="星图，点击生成星星"></div><div id="star-labels" aria-hidden="true"></div>
+ <div id="selection-flights" aria-hidden="true"></div>
  <header id="caption" class="chrome">
   <div id="moons"><button class="moon red" id="hide" aria-label="隐藏到托盘" title="隐藏到托盘"><i>×</i></button><button class="moon yellow" id="minimize" aria-label="最小化到任务栏" title="最小化到任务栏"><i>−</i></button><button class="moon green" id="zoom" aria-label="缩放窗口" title="缩放窗口"><i>⤢</i></button></div>
   <button id="caption-title" title="Home 或长按标题打开开发者菜单">星云分流 · 预览</button>
@@ -33,6 +34,12 @@
  <div id="vpn-menu" class="popup glass" role="menu" hidden><strong>VPN 网卡</strong><button data-vpn="星云自动识别">星云自动识别</button><button data-vpn="演示 TUN">演示 TUN</button><button data-vpn="演示重连线路">演示重连线路</button></div>
  <aside id="dev" class="popup glass" role="dialog" aria-label="开发者菜单" hidden><div class="menu-head"><b>开发者菜单</b><button class="close-menu" aria-label="关闭开发者菜单">×</button></div><div id="rewards"></div><button id="clear-preview">清除预览</button></aside>
  <aside id="history" class="popup glass" role="dialog" aria-label="近期连接" hidden><div class="menu-head"><b>近期连接</b><button class="close-menu" aria-label="关闭近期连接">×</button></div><div id="history-items"></div></aside>
+ <aside id="app-connections" class="popup glass" role="dialog" aria-labelledby="connection-name" hidden>
+  <div class="menu-head"><h2 id="connection-name"></h2><button class="close-menu" aria-label="关闭应用连接详情">×</button></div>
+  <p id="connection-summary"></p>
+  <dl><dt>模拟应用路径</dt><dd id="connection-path"></dd><dt>应用规则</dt><dd id="connection-rule"></dd>
+   <dt>最近采样</dt><dd id="connection-rates"></dd><dt>累计分流</dt><dd id="connection-bytes"></dd></dl>
+ </aside>
 </div>
 <nav id="shelf" aria-label="模拟任务栏"><button id="task" aria-label="任务栏上的星云分流" title="星云分流"><img src="__ICON__" alt=""><canvas width="64" height="64" style="width:27px;height:27px" hidden></canvas></button><span id="help">离线演示 <em>·</em> <span>Home / 长按标题预览特效</span></span><button id="tray" aria-label="托盘图标" title="打开窗口；右键或长按打开托盘菜单"><canvas width="32" height="32"></canvas></button></nav>
 <div id="tray-menu" class="popup glass" role="menu" hidden><div class="menu-head"><b>星云分流</b><small id="tray-state"></small></div><button id="tray-open">打开主窗口</button><button id="tray-toggle">启用分流</button><button id="quit">退出程序</button></div>

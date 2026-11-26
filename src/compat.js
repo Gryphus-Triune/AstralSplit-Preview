@@ -7,6 +7,13 @@ function paintCanvasBatch(ctx,B,start=0,end=B.count){for(let i=start;i<end;i++){
    ctx.moveTo(ax+sx,ay+sy);ctx.lineTo(bx+tx,by+ty);ctx.lineTo(bx-tx,by-ty);ctx.lineTo(ax-sx,ay-sy);ctx.closePath();ctx.fill()}
   else if(kind===0){ctx.moveTo(x,y);ctx.lineTo(v[n+2],v[n+3]);ctx.lineWidth=Math.max(.4,2*r-.75);ctx.stroke()}
   else if(kind===4){ctx.lineWidth=Math.max(.5,r*(1-v[n+11]));ctx.arc(x,y,r,0,TAU);ctx.stroke()}
+  else if(kind===11){
+   ctx.save();ctx.translate(x,y);ctx.scale(r,h);const light=ctx.createRadialGradient(0,0,0,0,0,1);
+   for(const [at,alpha] of [[0,0],[.57,0],[.618,.24],[.646,.97],[.669,.64],[.733,.15],[.82,.05],[1,0]]){
+    light.addColorStop(at,'rgb('+color+' / '+alpha+')');
+   }
+   ctx.fillStyle=light;ctx.fillRect(-1,-1,2,2);ctx.restore();
+  }
   else if(kind===2||kind===5){ctx.save();ctx.translate(x,y);ctx.scale(r/16,h/13);ctx.fill(canvasSpike);ctx.restore()}
   else if(kind===6||kind===1||kind===8||kind===10){ctx.save();ctx.translate(x,y);if(kind===8||kind===10)ctx.rotate(Math.atan2(v[n+3],v[n+2]));ctx.scale(r,h||r);const glow=ctx.createRadialGradient(0,0,0,0,0,1);glow.addColorStop(0,c);glow.addColorStop(.25,'rgb('+color+' / .32)');glow.addColorStop(1,'rgb('+color+' / 0)');ctx.fillStyle=glow;ctx.fillRect(-1,-1,2,2);ctx.restore()}
   else if(kind===7||kind===9){ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(v[n+3],v[n+2]));ctx.scale(r,h);if(kind===7){const glow=ctx.createRadialGradient(0,0,0,0,0,1);glow.addColorStop(0,'white');glow.addColorStop(.85,c);glow.addColorStop(1,'rgb('+color+' / .6)');ctx.fillStyle=glow;ctx.arc(0,0,1,0,TAU)}else{ctx.moveTo(-1,0);ctx.quadraticCurveTo(-.1,-.3,0,-1);ctx.quadraticCurveTo(.1,-.3,1,0);ctx.quadraticCurveTo(.1,.3,0,1);ctx.quadraticCurveTo(-.1,.3,-1,0)}ctx.fill();ctx.restore()}
@@ -205,12 +212,7 @@ for(let i=0;i<count;i++){const a=beam?-.6954+i*Math.PI:i*TAU/count+.14*Math.sin(
    ctx.save();ctx.globalAlpha=f.str;rays(f,ctx);
    ctx.drawImage(artImages[f.frame[3]>.5?'milestone-diamond':'milestone-corona'],x-s,y-s,2*s,2*s);ctx.restore();
   }
-  batch(geometry.rear);if(world.reveal>.001){const scale=diskScale(g);
-   for(const [img,cam] of [['ring-emission',geometry.camera.photon],['black-hole',null],['front-disk',geometry.camera.disk]]){
-    if(img==='black-hole')batch(geometry.diskRear);
-    ctx.save();ctx.translate(g.gx,g.gy);ctx.scale(scale,scale);if(cam)ctx.transform(...cam.project(1,0),...cam.project(0,1),0,0);
-    ctx.globalAlpha=img==='black-hole'?world.reveal:world.ring*world.reveal;ctx.drawImage(artImages[img],-87,-56.34285,174,112.6857);ctx.restore();
-   }}ctx.globalAlpha=1;batch(geometry.front);
+  batch(geometry.rear);if(world.reveal>.001)paintCanvasCore(ctx,g,t,batch);ctx.globalAlpha=1;batch(geometry.front);
   ctx.globalAlpha=1;for(const [x,y,rw,rh] of [[24,56,w-48,g.statusH],[24,g.listTop,w-48,h-g.listTop-24]]){ctx.fillStyle='rgba(41,49,68,'+(.73*world.chrome.at(t))+')';ctx.beginPath();ctx.roundRect(x,y,rw,Math.max(1,rh),14);ctx.fill()}}
  return {render};
 }

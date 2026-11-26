@@ -4,6 +4,20 @@ const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
 function ease(x,a=.2,b=0,c=0,d=1){x=clamp(x);let lo=0,hi=1;for(let i=0;i<15;i++){const v=(lo+hi)/2,s=1-v;if(3*s*s*v*a+3*s*v*v*c+v*v*v<x)lo=v;else hi=v}const u=(lo+hi)/2;return 3*(1-u)*(1-u)*u*b+3*(1-u)*u*u*d+u*u*u}
 function random(seed){return()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}}
+// System.Random on .NET Framework; desktop particle positions depend on its draw order.
+function desktopRandom(seed){
+ const slots=new Int32Array(56),max=2147483647;
+ let last=161803398-seed,next=1;
+ slots[55]=last;
+ for(let i=1;i<55;i++){
+  const j=21*i%55;slots[j]=next;next=last-next;if(next<0)next+=max;last=slots[j];
+ }
+ for(let pass=0;pass<4;pass++)for(let i=1;i<=55;i++){
+  const value=slots[i]-slots[1+(i+30)%55];slots[i]=value<0?value+max:value;
+ }
+ let a=0,b=21;
+ return ()=>{a=a%55+1;b=b%55+1;let n=slots[a]-slots[b];if(n===max)n--;if(n<0)n+=max;slots[a]=n;return n/max};
+}
 function hash(s){let v=2166136261;for(const c of s.toLowerCase())v=Math.imul(v^c.charCodeAt(0),16777619);return v>>>0}
 const time=()=>performance.now()*.001;
 class Spring{
@@ -36,31 +50,22 @@ function startTransition(on,t=time()){
  else{beginEvaporation(t);setPhase('closing',t);world.phaseEnd=t+.50;setSky(4,t)}
  syncSwitches();
 }
-function beginFormation(t){world.fromMass=world.mass;world.fromRing=world.ring;world.fromRoom=world.room;world.fromStar=world.star;world.birth=t;world.death=-999;setPhase('live',t);setSky(2,t)}
-function beginEvaporation(t){world.fromMass=world.mass;world.fromRing=world.ring;world.fromStar=world.star;world.fromRoom=world.room;world.death=t;world.birth=-999;world.deathTerminal=.120+.930*Math.max(.35,world.fromMass);for(const app of apps)app.link.to(0,.4,t)}
 function advance(t,dt){
+ // Sample the outgoing animation at the exact confirmation time before reversing it.
+ if(world.phase==='preparing'&&t>=world.phaseEnd)advanceCore(world.phaseEnd);
  if(world.phase==='preparing' && t>=world.phaseEnd)beginFormation(world.phaseEnd);
  if(world.phase==='closing' && t>=world.phaseEnd){setPhase('off',world.phaseEnd);setSky(0,t)}
- if(world.birth>0){const a=t-world.birth,p=mix(world.fromMass,1,ease(a/.56,.36,0,.23,1)),collapse=smooth(0,.40,p);
-  world.mass=.045+.955*p;world.star=mix(world.fromStar,0,collapse);world.starSize=1-.955*collapse;world.reveal=smooth(0,.43,p);world.room=mix(world.fromRoom,1,smooth(.46,1,p));world.ring=mix(world.fromRing,1,smooth(.35,1.60,a));
-  if(a>=.56 && world.ring>=.025)for(const app of apps)if(app.selected && app.link.b!==1)app.link.to(1,.78,t);
- }else if(world.death>0){
-  const a=t-world.death,terminal=world.deathTerminal,frac=clamp((a-.12)/(terminal-.12)),remaining=Math.cbrt(1-frac);
-  world.mass=world.fromMass*remaining;world.ring=world.fromRing*(1-smooth(0,.22,a));world.reveal=world.fromMass>0?remaining:0;world.room=world.fromRoom*remaining;
-  const fire=a-(terminal+.35);world.star=mix(world.fromStar,1,smooth(0,.16,fire));world.starSize=world.fromStar+(1-world.fromStar)*(.2+.8*(1-Math.exp(-13*Math.max(0,fire))*Math.cos(14*Math.max(0,fire))));
- }
+ advanceCore(t);
  const tint=ease((t-world.skyT)/.90);for(let i=0;i<world.sky.length;i++)world.sky[i]=mix(world.skyFrom[i],i===world.skyTarget?1:0,tint);
- const live=world.phase==='live';let load=0;for(const a of apps){a.rate=live&&a.selected?(.55+.45*Math.sin(t*.67+a.i))*(.6+.4*Math.cos(t*1.72+a.i*.97))*(1.6e6+(a.i%5)*1.13e6):0;load+=a.rate;a.bytes+=a.rate*dt}
- world.up=load*(.26+.11*Math.sin(t*.71));world.down=load-world.up;world.total+=load*dt;
+ advanceTraffic(t,dt);
  thresholds.forEach((v,i)=>{if(world.total>=v && world.milestones[i]<0)world.milestones[i]=t});
- world.clicks=world.clicks.filter(s=>t-s.t<1.02);world.flights=world.flights.filter(s=>t-s.t<s.duration);
+ world.clicks=world.clicks.filter(s=>t-s.t<1.02);
 }
 function playReward(i,t=time()){world.preview=i;world.previewAt=t;updateRewards()}
 function changeApp(a,on,t=time()){
  if(a.selected===on)return;a.selected=on;a.change=t;a.selection.to(on?1:0,23,t);
- const old=world.flights.find(f=>f.i===a.i),last=old&&old.head?old.head.slice():null;
- world.flights=world.flights.filter(f=>f.i!==a.i);
- if(world.phase==='live'){world.flights.push({i:a.i,t,on,duration:on?5.1:.82,from:last,head:last});a.link.to(on&&world.ring>.025?1:0,on?.78:.4,t)}
+ signalSelectionFlight(a,on,t);
+ if(world.phase==='live')a.link.to(on&&riversReady()?1:0,on?.78:.4,t);
  appChanged(a);
 }
 function chartLayout(w,h,t){
