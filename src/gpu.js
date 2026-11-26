@@ -1,0 +1,94 @@
+const imageData=JSON.parse($('art').textContent), shaderSources=JSON.parse($('programs').textContent), images=new Map();
+function loadImage(key){if(images.has(key))return images.get(key);const im=new Image();im.decoding='async';const ready=new Promise((ok,no)=>{im.onload=()=>ok(im);im.onerror=()=>no(Error('无法解码 '+key));im.src=imageData[key]});images.set(key,ready);return ready}
+const textureNames=['night','dawn','amber','mist','eclipse','black-hole','ring-emission','front-disk','accretion-flow','photon-flow','lens-arcs','upload-glow','download-glow','corona-volume','ionized-nebula','milestone-comet','milestone-pulsar','milestone-nova','milestone-diamond','milestone-corona','notification-32','task-sweep'];
+const artImages={};
+const vh='#version 300 es\nprecision highp float;\nprecision highp int;\n';
+const rectangleVertex=vh+'out vec2 uv;void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*vec2(2,-2)+vec2(-1,1),0,1);}';
+function fields(g,t){const list=[];
+ const add=(i,k,C,unit,a,str=1,horizon=0)=>{if(str<.002||unit<.01)return;
+ const ox=C[0]-(k===2?.062*unit:0),oy=C[1]-(k===2?.012*unit:0);
+ const dx=16+Math.max(ox,g.screenW-ox),dy=16+Math.max(oy,g.screenH-oy);
+ const depth=k===0?6:k===1?3.5:k===2?4:0;
+ list.push({i,k,C:[C[0]+depth*world.px.at(t),C[1]+depth*world.py.at(t)],unit,str,frame:[a,k===0?(g.screenW+32)/unit:Math.hypot(dx,dy)/unit,Math.max(1,unit*surface.density),k===0?(g.screenH+32)/unit:horizon]})};
+ for(let i=0;i<5;i++){
+  const earned=world.milestones[i]>=0,preview=world.preview===i;if(!earned&&!preview)continue;
+  const age=Math.max(0,t-(preview?world.previewAt:world.milestones[i]));
+  if(i===0){const a=preview?age:age%23;if(a<6.6)add(i,0,[g.screenW/2,g.screenH/2],Math.min(g.w*.58,Math.max(218,g.h*.80)),a)}
+  if(i===1){const unit=Math.min(g.w*.22,Math.max(79,g.h*.55));add(i,1,[g.x+g.w*.21+.018*unit,g.y+g.h*.30-.008*unit],unit,age)}
+  if(i===3){const unit=Math.min(g.w*.39,Math.max(140,g.h*.93));add(i,2,[g.x+g.w*.28+.062*unit,g.y+g.h*.42+.012*unit],unit,Math.min(9.4,age))}
+  if(i===4){const G=[g.gx,g.gy];if(world.star>.001)add(i,3,G,48*g.sc*world.starSize/2,age,world.star,0);if(world.mass>.001)add(i,3,G,4*108*174/840*g.sc*world.mass,age,world.reveal,1)}
+ }
+ return list;
+}
+class SkyRenderer{
+ constructor(canvas){
+ this.canvas=canvas;const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});if(!gl)throw Error('WebGL 2 不可用');this.gl=gl;this.limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+ const compile=(type,code)=>{const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};
+ this.p={};for(const name of ['sky','lens','core','glass','film0','film1','film2','film3','solar','stroke']){
+   const paired=['solar','stroke'].includes(name),film=name.startsWith('film'),vert=paired?vh+shaderSources[name+'-vertex']:rectangleVertex;
+   const frag=vh+(film?'#define FILM_KIND '+name.slice(-1)+'.0\n':'')+shaderSources[film?'film':paired?name+'-fragment':name];
+   try{const p=gl.createProgram(),vs=compile(gl.VERTEX_SHADER,vert),fs=compile(gl.FRAGMENT_SHADER,frag);gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.deleteShader(vs);gl.deleteShader(fs);
+   const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const info=gl.getActiveUniform(p,i);u[info.name]=gl.getUniformLocation(p,info.name)}this.p[name]={p,u};
+   }catch(e){throw Error(name+' shader: '+e.message)}
+ }
+ this.textures={};for(const n of textureNames){if(n.startsWith('notification')||n.startsWith('milestone')||n==='task-sweep')continue;const tx=this.makeTexture();gl.bindTexture(gl.TEXTURE_2D,tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,artImages[n]);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);this.textures[n]=tx}
+ this.targets=[0,1].map(()=>({f:gl.createFramebuffer(),tx:this.makeTexture()}));
+ this.bVAO=gl.createVertexArray();gl.bindVertexArray(this.bVAO);const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,8,0);
+ this.lines=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.lines);for(let i=1;i<=3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,48,(i-1)*16);gl.vertexAttribDivisor(i,1)}gl.bindVertexArray(null);this.w=0;this.h=0;
+ gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+ this.exposeSwitchField=(x,y,w,h)=>{
+  // Only the requested part of the sky is needed, before either glass card is drawn.
+  const left=clamp(Math.floor(x)-1,0,this.w),right=clamp(Math.ceil(x+w)+1,0,this.w);
+  const top=this.h-clamp(Math.floor(y)-1,0,this.h),bottom=this.h-clamp(Math.ceil(y+h)+1,0,this.h);
+  if(left>=right||bottom>=top)return;
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.targets[0].f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+  gl.blitFramebuffer(left,bottom,right,top,left,bottom,right,top,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[0].f);
+ };
+ }
+ makeTexture(){const gl=this.gl,t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t}
+ resize(w,h,density,stable){const gl=this.gl,factor=Math.min(density,this.limit/w,this.limit/h);let pw=Math.max(1,Math.round(w*factor)),ph=Math.max(1,Math.round(h*factor));
+ if(!stable && this.w&&Math.abs(pw-this.w)<this.w*.10&&Math.abs(ph-this.h)<this.h*.10)return;
+ if(this.w===pw&&this.h===ph)return;this.canvas.width=this.w=pw;this.canvas.height=this.h=ph;
+ for(const q of this.targets){gl.bindTexture(gl.TEXTURE_2D,q.tx);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,pw,ph,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,q.f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,q.tx,0);if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('离屏画布不可用')}gl.bindFramebuffer(gl.FRAMEBUFFER,null);}
+ program(n,w,h){const gl=this.gl,p=this.p[n];gl.useProgram(p.p);this.u=p.u;this.vec2('size',w,h);return p}
+ f(k,x){const u=this.u[k];if(u!=null)this.gl.uniform1f(u,x)}
+ vec2(k,x,y){const u=this.u[k];if(u!=null)this.gl.uniform2f(u,x,y)}
+ vec4(k,a,b,c,d){const u=this.u[k];if(u!=null)this.gl.uniform4f(u,a,b,c,d)}
+ tex(k,tx,i){const gl=this.gl;gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,typeof tx==='string'?this.textures[tx]:tx);gl.uniform1i(this.u[k],i)}
+ rect(){this.gl.drawArrays(this.gl.TRIANGLES,0,3)}
+ copy(src,dst){const gl=this.gl;gl.bindFramebuffer(gl.READ_FRAMEBUFFER,src.f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,dst);gl.blitFramebuffer(0,0,this.w,this.h,0,0,this.w,this.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);gl.bindFramebuffer(gl.FRAMEBUFFER,dst)}
+ batch(b,w,h){if(!b.count)return;const gl=this.gl;this.program('stroke',w,h);gl.bindVertexArray(this.bVAO);gl.bindBuffer(gl.ARRAY_BUFFER,this.lines);gl.bufferData(gl.ARRAY_BUFFER,b.data.subarray(0,b.count*12),gl.STREAM_DRAW);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,b.count);gl.bindVertexArray(null)}
+ clip(x,y,w,h,sw,sh){const gl=this.gl;gl.enable(gl.SCISSOR_TEST);let xa=Math.max(0,Math.floor(x*this.w/sw)),xb=Math.min(this.w,Math.ceil((x+w)*this.w/sw)),ya=Math.max(0,Math.floor((sh-y-h)*this.h/sh)),yb=Math.min(this.h,Math.ceil((sh-y)*this.h/sh));gl.scissor(xa,ya,Math.max(0,xb-xa),Math.max(0,yb-ya))}
+ render(g,t,stable){const gl=this.gl,w=g.screenW,h=g.screenH;this.resize(w,h,surface.density,stable);gl.viewport(0,0,this.w,this.h);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[0].f);
+ this.program('sky',w,h);['night','dawn','eclipse','mist'].forEach((n,i)=>this.tex(n,n,i));this.tex('volume','corona-volume',4);this.tex('gas','ionized-nebula',5);this.tex('recovery','amber',6);this.f('restoring',world.sky[4]);
+ this.vec2('aim',world.px.at(t),world.py.at(t));this.vec4('tints',...world.sky);this.f('clock',t);this.f('horizon',g.y+g.h);this.f('observing',g.o);
+ const previewGas=world.preview===2,gasStart=previewGas?world.previewAt:world.milestones[2];this.f('ion',previewGas||gasStart>=0?clamp((t-gasStart)/.24):0);this.f('gasAge',Math.max(0,t-gasStart));this.rect();
+ gl.enable(gl.BLEND);this.batch(geometry.natural,w,h);
+ paintSwitches(t,this.canvas,this.exposeSwitchField);
+ paintHeldControls(t,this.canvas,this.exposeSwitchField);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[1].f);gl.disable(gl.BLEND);this.program('lens',w,h);this.tex('image',this.targets[0].tx,0);this.vec2('center',g.gx,g.gy);
+ const gesture=Math.abs(world.switchGesture),lensMass=Math.max(.0625*world.star,world.mass);
+ this.f('radius',90*g.sc);this.f('stellarRadius',90*g.sc*Math.sqrt(Math.max(.0625,lensMass+.36*gesture)));this.f('mass',clamp(lensMass+.18*gesture));this.f('hole',clamp(world.reveal+gesture*.45));this.f('standby',world.star);this.rect();
+ gl.enable(gl.BLEND);this.batch(geometry.rear,w,h);
+ const hold=world.switchGesture;
+ if(world.reveal>.001){const sc=g.sc*(1-.34*Math.abs(hold)*world.reveal),R=116*sc*Math.max(.045,world.mass);this.clip(g.gx-R,g.gy-R,2*R,2*R,w,h);
+ // The lens already consumed target 0. Reuse only the disk-sized rectangle to
+ // place the far lanes above the emitting gas and below the opaque shadow.
+ const hasRear=geometry.diskRear.count>0;
+ if(hasRear){gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[0].f);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+  this.batch(geometry.diskRear,w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[1].f);}
+ this.program('core',w,h);this.vec2('center',g.gx,g.gy);this.vec2('aim',world.px.at(t),world.py.at(t));this.vec4('phase',Math.max(.045,world.mass),world.ring,world.reveal,0);this.f('scale',sc);this.f('clock',t);this.f('load',clamp((world.up+world.down)/12e6));this.f('upload',clamp(world.up/5e6));this.f('burst',Math.pow(Math.max(0,Math.sin(t*1.42)),24)*clamp(world.down/9e6));
+ this.tex('rearMatter',this.targets[0].tx,8);gl.uniform1i(this.u.hasRearMatter,hasRear?1:0);
+ for(const key of ['disk','photon','jet'])gl.uniformMatrix3fv(this.u[key+'Camera'],false,geometry.camera[key].inverse);
+ const names=['black-hole','ring-emission','front-disk','accretion-flow','photon-flow','lens-arcs','upload-glow','download-glow'];['shadow','ringArt','frontArt','plasma','photon','arcs','blue','red'].forEach((n,i)=>this.tex(n,names[i],i));this.rect();gl.disable(gl.SCISSOR_TEST)}
+ if(world.star>.001){this.program('solar',w,h);this.vec2('center',g.gx,g.gy);this.f('scale',g.sc/(2*2*1.62)*world.starSize*(1-.32*Math.abs(hold)));this.f('opacity',world.star);this.f('phase',(t/5.6)%1);for(const section of [-1,0,1,2,3]){gl.uniform1i(this.u.section,section);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,66,section===3?1:section===-1?22:29)}}
+ this.batch(geometry.front,w,h);
+ for(const f of fields(g,t)){this.program('film'+f.k,w,h);this.vec2('center',...f.C);this.f('unit',f.unit);this.f('strength',f.str);this.vec4('frame',...f.frame);this.rect()}
+ gl.disable(gl.BLEND);this.copy(this.targets[1],null);this.program('glass',w,h);this.tex('image',this.targets[1].tx,0);
+ const fade=world.chrome.at(t);if(fade>.002){const age=t-world.birth,death=t-world.death-world.deathTerminal,reach=1.26*Math.hypot(Math.max(g.gx,w-g.gx),Math.max(g.gy,h-g.gy))+20;let wave=0,power=0;
+ if(age>=.075&&age<1.395){const u=clamp((age-.075)/1.32);wave=1+(reach-1)*(1-(1-u)**1.32);power=Math.sin(Math.PI*u)}else if(death>=0&&death<.42&&world.fromMass>.01){wave=140*g.sc*ease(death/.42);power=1-death/.42}
+ this.vec2('center',g.gx,g.gy);this.f('wave',wave);this.f('age',power);this.f('fade',fade);
+ for(const [x,y,rw,rh,kind] of [[24,56,w-48,g.statusH,0],[24,g.listTop,w-48,h-24-g.listTop,1]]){if(rh<=0)continue;this.clip(x,y,rw,rh,w,h);this.vec4('rect',x,y,rw,rh);this.f('radius',14);this.f('style',kind);this.rect()}gl.disable(gl.SCISSOR_TEST)}
+ }
+}
