@@ -2,7 +2,7 @@
 
 在浏览器里体验 AstralSplit 2.1.0 的星图、黑洞和液态玻璃界面。应用、网卡和流量使用模拟数据。一个 HTML 文件就能运行全部交互，下载后可以离线打开。
 
-[在线体验](https://gryphus-triune.github.io/AstralSplit-Preview/) · [下载单文件 HTML](https://github.com/Gryphus-Triune/AstralSplit-Preview/releases/download/v2.1.0/AstralSplit-2.1.0-Preview.html) · [Windows 桌面版](https://github.com/Gryphus-Triune/AstralSplit)
+[在线体验](https://gryphus-triune.github.io/AstralSplit-Preview/) · [下载单文件 HTML](https://github.com/Gryphus-Triune/AstralSplit-Preview/releases/latest/download/AstralSplit-2.1.0-Preview.html) · [Windows 桌面版](https://github.com/Gryphus-Triune/AstralSplit)
 
 ## 可以试试
 
@@ -13,6 +13,7 @@
 | 按住「运行中」或「已选」 | 按住时切页，松手时玻璃回落到选中指示块 |
 | 长按列表滚动滑块并上下拖动 | 滑块拓宽、变得透亮，列表平滑跟随 |
 | 点击「星海观测」，再点击星空 | 展开星图并点亮星星。右上角的「退出观测」返回应用列表 |
+| 点击窗口左上角的黄灯或红灯，再点页面底部对应图标 | 黄灯将窗口缩成流星送到任务栏，红灯将它送到托盘。恢复时流星沿弧线返回，星尘凝聚，窗口在原处展开 |
 | 焦点在搜索框外时按 `Home` | 打开特效菜单，直接预览双尾彗星、脉冲星、电离星云、超新星遗迹和钻石环日冕。触屏也可长按窗口标题 |
 
 渲染优先使用 WebGL 2，无法创建该上下文时使用 Canvas 2D。页面内嵌脚本、着色器和图像。下载版直接双击即可使用，无需安装客户端、开通 VPN 或授予管理员权限。
@@ -28,6 +29,8 @@ python tools/build.py --check
 ```
 
 构建写入根目录的 `index.html`。`--check` 将源码重建的结果与现有 HTML 逐字节比对，并打印 SHA-256。修改交互可从 `src/held-controls.js` 和 `src/ui.js` 入手，星图渲染位于 `src/gpu.js`、`src/compat.js` 和着色器文件中。
+
+窗口与流星的运动写在 `src/window-flight.js`。运行 `node --test tests/window-flight.cjs` 可用桌面版的采样值检查四种收放动作和中途折返。
 
 ## 许可与来源
 
