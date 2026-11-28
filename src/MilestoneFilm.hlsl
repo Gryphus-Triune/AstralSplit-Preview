@@ -168,15 +168,23 @@ float3 filmComet(float2 p,float4 frame,out float cover){
     float time=frame.x,aspect=frame.y,resolution=frame.z;
     cover=0;
     float travel=filmClamp01(time/6.6);
-    float sweep=.23*travel+.77*smoothstep(.065,.945,travel);
+    // Continue along the tangent before the head reaches the edge, while the tail is visible.
+    float curvedTravel=min(travel,.72);
+    const float sweepStart=.065,sweepEnd=.945;
+    float sweepPhase=filmClamp01((curvedTravel-sweepStart)/(sweepEnd-sweepStart));
+    float sweep=.23*curvedTravel+.77*smoothstep(0.0,1.0,sweepPhase);
     float closePass=filmGauss((time-3.73)/1.11);
-    float2 head=float2(lerp(-.555,.560,sweep)*aspect,
-                   (lerp(-.43,.43,travel)+.05*sin(filmPI*travel))*frame.w);
+    float2 span=float2(1.115*aspect,.86*frame.w);
+    float2 head=float2(-.555*aspect,-.43*frame.w)+span*float2(sweep,curvedTravel);
+    head.y+=.05*sin(filmPI*curvedTravel)*frame.w;
+    float sweepRate=.23+.77*6.0*sweepPhase*(1.0-sweepPhase)/(sweepEnd-sweepStart);
+    float2 velocity=span*float2(sweepRate,1.0);
+    velocity.y+=.05*filmPI*cos(filmPI*curvedTravel)*frame.w;
+    head+=velocity*(travel-curvedTravel);
     float2 offset=p-head;
-    // The ion tail stays pointed away from the same illuminator as the filmComet travels.
-    float2 lightDir=normalize(float2(1.06*aspect,.235*frame.w)-head);
-    float2 side=float2(-lightDir.y,lightDir.x);
-    float s=-dot(offset,lightDir);
+    float2 forward=normalize(velocity);
+    float2 side=float2(-forward.y,forward.x);
+    float s=-dot(offset,forward);
     float across=dot(offset,side);
     float flow=max(0.0,s);
     float active=smoothstep(.0,.62,time)*(1.0-smoothstep(5.90,6.60,time));
@@ -222,7 +230,9 @@ float3 filmComet(float2 p,float4 frame,out float cover){
     float comaUnit=.0522*comaScale;
     if(radius<2.58*comaUnit && active>.001){
         float nucleus;
-        float2 view=float2(dot(offset,lightDir),across)/comaUnit;
+        float2 lightDir=normalize(float2(1.06*aspect,.235*frame.w)-head);
+        float2 lightSide=float2(-lightDir.y,lightDir.x);
+        float2 view=float2(dot(offset,lightDir),dot(offset,lightSide))/comaUnit;
         float3 coma=filmCometComa(view,comaUnit,time,resolution,nucleus);
         cover=nucleus*.95*active;
         outLight=outLight*(1.0-.94*nucleus)+coma;

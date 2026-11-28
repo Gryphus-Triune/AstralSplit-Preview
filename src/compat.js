@@ -141,14 +141,41 @@ function featherComet(image){
  brush.globalCompositeOperation='destination-in';brush.fillStyle=feather;brush.fillRect(0,0,sheet.width,sheet.height);
  return sheet;
 }
+function canvasCometFilm(f,g,image){
+ const travel=switchReduced.matches?.54:clamp(f.frame[0]/6.6);
+ const curvedTravel=Math.min(travel,.63);
+ const width=2.4*f.unit,height=f.unit;
+ const horizontal=1.1*(g.screenW+32),vertical=.84*(g.screenH+32);
+ // The poster's nucleus reaches the right edge earlier than the shader's.
+ const speedX=6*curvedTravel*(1-curvedTravel)*horizontal;
+ const x=f.C[0]+(smooth(0,1,curvedTravel)-.5)*horizontal+speedX*(travel-curvedTravel);
+ const y=f.C[1]+(.5-travel)*vertical;
+ const angle=Math.atan2(-vertical,speedX);
+ const opacity=f.str*(1-smooth(5.9,6.6,f.frame[0]));
+ // Rotate around the nucleus while moving along the flight path.
+ const anchorX=.615*width,anchorY=.408*height;
+ const headX=x+anchorX-width/2,headY=y+anchorY-height/2;
+ const cos=Math.cos(angle),sin=Math.sin(angle);
+ return {
+  density:image.width/width,
+  key:[f.i,headX,headY,width,height,angle,opacity].join(','),
+  touches(cx,cy,r){
+   const dx=cx-headX,dy=cy-headY;
+   const u=anchorX+cos*dx+sin*dy,v=anchorY-sin*dx+cos*dy;
+   return Math.hypot(u-clamp(u,0,width),v-clamp(v,0,height))<=r;
+  },
+  paint(context){
+   context.save();context.globalAlpha=opacity;
+   context.translate(headX,headY);context.rotate(angle);
+   context.drawImage(image,-anchorX,-anchorY,width,height);
+   context.restore();
+  }
+ };
+}
 function canvasSkyFilm(f,g,image,rays){
- const comet=f.i===0,pulsar=f.i===1,nova=f.i===3,s=f.unit;
- const width=s*(comet?2.4:2),height=s*(comet?1:2);
- let x=f.C[0],y=f.C[1];
- if(comet){
-  const p=switchReduced.matches?.54:clamp(f.frame[0]/6.6);
-  x+=(smooth(0,1,p)-.5)*(g.screenW+32)*1.1;y+=(.5-p)*(g.screenH+32)*.84;
- }
+ if(f.i===0)return canvasCometFilm(f,g,image);
+ const pulsar=f.i===1,nova=f.i===3,s=f.unit,width=2*s,height=2*s;
+ const [x,y]=f.C;
  const ox=x-.062*s,oy=y-.012*s,dt=Math.max(0,f.frame[0]-1.16);
  const extent=f.frame[1]*s;
  const radius=extent*(f.still?.90:.006+dt/5.8*(1.15-.15*clamp(dt/5.8)));

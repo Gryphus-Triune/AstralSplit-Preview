@@ -12,10 +12,54 @@ const icons={
 };
 function iconFor(a){const content=icons[a.icon]||'<rect x="1" y="1" width="30" height="30" rx="8" fill="'+a.color+'"/><path d="M7 10h18v12H7Z M10 13l4 3-4 3m6 0h4" fill="none" stroke="#203245" stroke-width="1.8" stroke-linejoin="round"/>';return '<svg viewBox="0 0 32 32" aria-hidden="true">'+content+'</svg>'}
 function setHover(i){if(world.hover===i)return;world.hover=i;for(const a of apps){a.hover.to(i===a.i?1:0,15);uiRows.get(a.i)?.classList.toggle('lit',a.i===i)}}
+let listHover=-1, listPointer=null;
+
+function setListHover(index) {
+    if(index===listHover)return;
+    const previous=listHover;
+    listHover=index;
+    if(index>=0||world.hover===previous)setHover(index);
+    if(previous>=0)scheduleRemoval(apps[previous]);
+}
+
+function updateListHover(target) {
+    if(!listPointer)return;
+    const {x,y}=listPointer;
+    const hit=target??document.elementFromPoint(x,y);
+    if(world.observing||!$('apps').contains(hit)){setListHover(-1);return}
+
+    let row=hit.closest('#rows .row');
+    if(!row){
+        const {left,width,top,bottom}=list.getBoundingClientRect();
+        if(y>=top&&y<bottom&&width>0){
+            // Match the same visible row across the card gutters and scrollbar.
+            row=document.elementsFromPoint(left+width/2,y).find(el=>el.matches('#rows .row'));
+        }
+    }
+    setListHover(row?Number(row.dataset.i):-1);
+}
+
+function bindListHover() {
+    const card=$('apps');
+    function track(event) {
+        if(event.pointerType==='touch')return;
+        listPointer={x:event.clientX,y:event.clientY};
+        updateListHover(event.buttons?undefined:event.target);
+    }
+    function clear(event) {
+        if(event.pointerType==='touch')return;
+        listPointer=null;
+        setListHover(-1);
+    }
+    card.addEventListener('pointerover',track);
+    card.addEventListener('pointermove',track,{passive:true});
+    card.addEventListener('pointerleave',clear);
+    list.addEventListener('scroll',()=>updateListHover(),{passive:true});
+    window.addEventListener('blur',clear);
+}
 function makeRow(a){const row=document.createElement('div');row.className='row';row.dataset.i=String(a.i);row.style.setProperty('--ink',a.color);
  row.innerHTML='<div class="icon">'+iconFor(a)+'</div><button type="button" class="names" aria-haspopup="dialog"><strong></strong><small></small></button><div class="mem"></div><div class="route"></div><button class="switch" role="switch" aria-checked="false"><span class="thumb"></span></button>';row.querySelector('strong').textContent=a.name;row.querySelector('small').textContent=a.exe+' · '+a.count+' 个进程';row.querySelector('.mem').textContent=a.mem.toFixed(2)+'%';
  const sw=row.querySelector('.switch');sw.setAttribute('aria-label',a.name+' 分流');bindSwitch(sw,()=>a.selected,on=>changeApp(a,on),a);
- row.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')setHover(a.i)});row.addEventListener('pointerleave',()=>{if(world.hover===a.i)setHover(-1);scheduleRemoval(a)});
  const name=row.querySelector('.names');
  name.setAttribute('aria-label','查看 '+a.name+' 的连接详情');
  let origin=null;
@@ -31,7 +75,7 @@ function makeRow(a){const row=document.createElement('div');row.className='row';
  uiRows.set(a.i,row);return row}
 function rowUpdate(a){const r=uiRows.get(a.i);r.classList.toggle('selected',a.selected);r.classList.toggle('tx',a.selected&&world.phase==='live');r.querySelector('.route').textContent=a.selected?'已选 TUN':world.phase==='live'?'直接联网':''}
 function scheduleRemoval(a){const plan=pendingRows.get(a.i);if(!plan||a.selected)return;clearTimeout(plan.timer);plan.timer=setTimeout(()=>{const row=uiRows.get(a.i);if(!pendingRows.has(a.i)||world.tab!=='selected'||a.selected)return;
- if(row.matches(':hover')&&world.hover===a.i)return;plan.animation=row.animate([{height:'52px',opacity:.55},{height:'0',opacity:0}],{duration:240,easing:'cubic-bezier(.3,0,.1,1)',fill:'forwards'});plan.animation.onfinish=()=>{if(pendingRows.get(a.i)!==plan)return;pendingRows.delete(a.i);plan.animation.cancel();row.classList.remove('pending');renderRows()}},Math.max(0,600-(performance.now()-plan.at)))}
+ if(listHover===a.i)return;plan.animation=row.animate([{height:'52px',opacity:.55},{height:'0',opacity:0}],{duration:240,easing:'cubic-bezier(.3,0,.1,1)',fill:'forwards'});plan.animation.onfinish=()=>{if(pendingRows.get(a.i)!==plan)return;pendingRows.delete(a.i);plan.animation.cancel();row.classList.remove('pending');renderRows()}},Math.max(0,600-(performance.now()-plan.at)))}
 function clearRemoval(a){const p=pendingRows.get(a.i);if(p){clearTimeout(p.timer);p.animation?.cancel();pendingRows.delete(a.i);uiRows.get(a.i).classList.remove('pending')}}
 function appChanged(a){if(a.selected)clearRemoval(a);else if(world.tab==='selected'){pendingRows.set(a.i,{at:performance.now()});uiRows.get(a.i).classList.add('pending');scheduleRemoval(a)}
  rowUpdate(a);syncSwitches();renderRows();const n=$('selected-count');n.animate([{opacity:.15,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:160,easing:'ease-out'})}
@@ -41,7 +85,7 @@ function renderRows(){const rows=$('rows'),items=apps.filter(a=>matchName(a)&&(w
  $('selected-count').textContent=apps.filter(a=>a.selected).length;const count=$('app-count'),countText=items.length+' 个';
  if(count.textContent!==countText){if(count.textContent)count.animate([{opacity:.2,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:160,easing:'ease-out'});count.textContent=countText}
  $('empty').hidden=items.length!==0;
- $('empty').querySelector('strong').textContent=world.query?'没有找到应用':'尚未选择应用';$('empty').querySelector('span').textContent=world.query?'试试其他名称，或清除搜索条件。':'在“运行中”打开应用右侧的开关。';updateScrollbar()}
+ $('empty').querySelector('strong').textContent=world.query?'没有找到应用':'尚未选择应用';$('empty').querySelector('span').textContent=world.query?'试试其他名称，或清除搜索条件。':'在“运行中”打开应用右侧的开关。';updateScrollbar();updateListHover()}
 let listEntrance;
 function selectTab(id) {
     if (world.tab===id) return;
@@ -245,7 +289,7 @@ function initializeUI(){
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'&&!world.observing&&!world.hiddenKind){e.preventDefault();$('search').focus()}
  if(e.key==='Tab'&&!$('dev').hidden){const options=[...$('dev').querySelectorAll('button')],idx=options.indexOf(document.activeElement);if(e.shiftKey&&idx===0){e.preventDefault();options.at(-1).focus()}else if(!e.shiftKey&&idx===options.length-1){e.preventDefault();options[0].focus()}}});
  let th;const title=$('caption-title');title.addEventListener('pointerdown',e=>{if(e.button!==0)return;title.setPointerCapture(e.pointerId);th=setTimeout(()=>toggleMenu('dev',title),600)});for(const n of ['pointerup','pointercancel','lostpointercapture'])title.addEventListener(n,()=>clearTimeout(th));
- bindScrollGrip();
+ bindScrollGrip();bindListHover();
  $('hide').onclick=()=>startShell('tray');$('minimize').onclick=()=>startShell('task');$('zoom').onclick=()=>{world.zoomed=!world.zoomed;world.shiftX=world.shiftY=0};
  $('task').onclick=()=>{if(world.exited)relaunch();else if(world.hiddenKind||world.shell?.hiding)restoreShell();else startShell('task')};
  let trayHold,took=false;$('tray').onpointerdown=e=>{if(e.button!==0)return;took=false;trayHold=setTimeout(()=>{took=true;openTray()},550)};$('tray').onpointerup=$('tray').onpointercancel=()=>clearTimeout(trayHold);
